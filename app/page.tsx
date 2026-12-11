@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { RealtimeChart } from "./components/RealtimeChart";
+import { Sidebar } from "./components/Sidebar";
+import { SettingsModal, type GAConfig } from "./components/SettingsModal";
 import {
   createInitialSnapshot,
   generateNextSnapshot,
@@ -14,10 +16,46 @@ function formatDuration(seconds: number): string {
   return `${mins}m ${secs.toString().padStart(2, "0")}s`;
 }
 
+const EMPTY_GA_CONFIG: GAConfig = {
+  propertyId: "",
+  measurementId: "",
+  serviceAccountEmail: "",
+  apiSecret: "",
+};
+
+const GA_CONFIG_STORAGE_KEY = "insight_ga_config";
+
 export default function Home() {
   const [snapshot, setSnapshot] = useState<AnalyticsSnapshot>(createInitialSnapshot);
   const [isLive, setIsLive] = useState(true);
   const [intervalMs, setIntervalMs] = useState(2500);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [gaConfig, setGaConfig] = useState<GAConfig>(() => {
+    if (typeof window === "undefined") return EMPTY_GA_CONFIG;
+    try {
+      const saved = localStorage.getItem(GA_CONFIG_STORAGE_KEY);
+      if (saved) {
+        return { ...EMPTY_GA_CONFIG, ...JSON.parse(saved) };
+      }
+    } catch {
+      // Ignore invalid stored config
+    }
+    return EMPTY_GA_CONFIG;
+  });
+
+  const handleSaveGaConfig = (nextConfig: GAConfig) => {
+    setGaConfig(nextConfig);
+    try {
+      localStorage.setItem(GA_CONFIG_STORAGE_KEY, JSON.stringify(nextConfig));
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const isGaConfigured = Boolean(
+    gaConfig.propertyId.trim() && gaConfig.measurementId.trim()
+  );
 
   useEffect(() => {
     if (!isLive) return;
@@ -32,11 +70,55 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
-      <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
-        {/* Top Header (No Sidebar) */}
+      <Sidebar
+        isOpen={isSidebarOpen}
+        onClose={() => setIsSidebarOpen(false)}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+        isConfigured={isGaConfigured}
+      />
+
+      {isSettingsOpen && (
+        <SettingsModal
+          isOpen={isSettingsOpen}
+          onClose={() => setIsSettingsOpen(false)}
+          config={gaConfig}
+          onSave={handleSaveGaConfig}
+        />
+      )}
+
+      <div
+        className={`transition-[padding] duration-300 ease-in-out ${
+          isSidebarOpen ? "lg:pl-64" : "pl-0"
+        }`}
+      >
+        <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+        {/* Top Header */}
         <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800/80 pb-5">
           <div>
             <div className="flex items-center gap-2.5">
+              {!isSidebarOpen && (
+                <button
+                  type="button"
+                  onClick={() => setIsSidebarOpen(true)}
+                  aria-label="Open sidebar"
+                  title="Open sidebar"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-100"
+                >
+                  <svg
+                    className="h-4 w-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M3 12h18" />
+                    <path d="M3 6h18" />
+                    <path d="M3 18h18" />
+                  </svg>
+                </button>
+              )}
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-500/15 text-blue-400 ring-1 ring-blue-500/30">
                 <svg
                   className="h-4 w-4"
@@ -276,6 +358,7 @@ export default function Home() {
             </div>
           </div>
         </section>
+      </div>
       </div>
     </div>
   );
