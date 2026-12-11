@@ -2,13 +2,20 @@
 
 import { useEffect, useState } from "react";
 import { RealtimeChart } from "./components/RealtimeChart";
-import { Sidebar } from "./components/Sidebar";
-import { SettingsModal, type GAConfig } from "./components/SettingsModal";
+import { Sidebar, type DashboardTab } from "./components/Sidebar";
+import {
+  SettingsModal,
+  type GAConfig,
+  type HubSpotConfig,
+} from "./components/SettingsModal";
+import { HubSpotDashboard } from "./components/HubSpotDashboard";
+import { OverviewDashboard } from "./components/OverviewDashboard";
 import {
   createInitialSnapshot,
   generateNextSnapshot,
   type AnalyticsSnapshot,
 } from "./lib/mockAnalytics";
+import { createHubSpotSnapshot } from "./lib/mockHubspot";
 
 function formatDuration(seconds: number): string {
   const mins = Math.floor(seconds / 60);
@@ -23,14 +30,23 @@ const EMPTY_GA_CONFIG: GAConfig = {
   apiSecret: "",
 };
 
+const EMPTY_HUBSPOT_CONFIG: HubSpotConfig = {
+  enabled: false,
+  portalId: "",
+};
+
 const GA_CONFIG_STORAGE_KEY = "insight_ga_config";
+const HUBSPOT_CONFIG_STORAGE_KEY = "insight_hubspot_config";
 
 export default function Home() {
   const [snapshot, setSnapshot] = useState<AnalyticsSnapshot>(createInitialSnapshot);
+  const [hubspotSnapshot] = useState(createHubSpotSnapshot);
   const [isLive, setIsLive] = useState(true);
   const [intervalMs, setIntervalMs] = useState(2500);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<"ga" | "hubspot">("ga");
+  const [activeTab, setActiveTab] = useState<DashboardTab>("overview");
   const [gaConfig, setGaConfig] = useState<GAConfig>(() => {
     if (typeof window === "undefined") return EMPTY_GA_CONFIG;
     try {
@@ -44,10 +60,50 @@ export default function Home() {
     return EMPTY_GA_CONFIG;
   });
 
-  const handleSaveGaConfig = (nextConfig: GAConfig) => {
+  const [hubspotConfig, setHubspotConfig] = useState<HubSpotConfig>(() => {
+    if (typeof window === "undefined") return EMPTY_HUBSPOT_CONFIG;
+    try {
+      const saved = localStorage.getItem(HUBSPOT_CONFIG_STORAGE_KEY);
+      if (saved) {
+        return { ...EMPTY_HUBSPOT_CONFIG, ...JSON.parse(saved) };
+      }
+    } catch {
+      // Ignore invalid stored config
+    }
+    return EMPTY_HUBSPOT_CONFIG;
+  });
+
+  const handleSaveSettings = (
+    nextConfig: GAConfig,
+    nextHubSpotConfig: HubSpotConfig
+  ) => {
     setGaConfig(nextConfig);
+    setHubspotConfig(nextHubSpotConfig);
+    if (!nextHubSpotConfig.enabled && activeTab === "hubspot") {
+      setActiveTab("overview");
+    }
     try {
       localStorage.setItem(GA_CONFIG_STORAGE_KEY, JSON.stringify(nextConfig));
+      localStorage.setItem(
+        HUBSPOT_CONFIG_STORAGE_KEY,
+        JSON.stringify(nextHubSpotConfig)
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleOpenSettings = (section: "ga" | "hubspot" = "ga") => {
+    setSettingsSection(section);
+    setIsSettingsOpen(true);
+  };
+
+  const handleQuickEnableHubSpot = () => {
+    const next = { ...hubspotConfig, enabled: true };
+    setHubspotConfig(next);
+    setActiveTab("hubspot");
+    try {
+      localStorage.setItem(HUBSPOT_CONFIG_STORAGE_KEY, JSON.stringify(next));
     } catch {
       // Ignore storage errors
     }
@@ -73,8 +129,11 @@ export default function Home() {
       <Sidebar
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSettings={handleOpenSettings}
         isConfigured={isGaConfigured}
+        isHubSpotEnabled={hubspotConfig.enabled}
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
       />
 
       {isSettingsOpen && (
@@ -82,7 +141,9 @@ export default function Home() {
           isOpen={isSettingsOpen}
           onClose={() => setIsSettingsOpen(false)}
           config={gaConfig}
-          onSave={handleSaveGaConfig}
+          hubspotConfig={hubspotConfig}
+          initialSection={settingsSection}
+          onSave={handleSaveSettings}
         />
       )}
 
@@ -176,6 +237,86 @@ export default function Home() {
           </div>
         </header>
 
+        {/* Dashboard Tabs */}
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div
+            role="tablist"
+            aria-label="Dashboard views"
+            className="inline-flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900/70 p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "overview"}
+              onClick={() => setActiveTab("overview")}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
+                activeTab === "overview"
+                  ? "bg-zinc-800 text-zinc-50 shadow-sm"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              Overview
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "ga"}
+              onClick={() => setActiveTab("ga")}
+              className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
+                activeTab === "ga"
+                  ? "bg-zinc-800 text-zinc-50 shadow-sm"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
+              Google Analytics
+            </button>
+            {hubspotConfig.enabled && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "hubspot"}
+                onClick={() => setActiveTab("hubspot")}
+                className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
+                  activeTab === "hubspot"
+                    ? "bg-zinc-800 text-zinc-50 shadow-sm"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-orange-400" />
+                HubSpot
+              </button>
+            )}
+          </div>
+
+          {!hubspotConfig.enabled && (
+            <button
+              type="button"
+              onClick={handleQuickEnableHubSpot}
+              className="rounded-lg border border-dashed border-zinc-700 bg-zinc-900/50 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-orange-500/50 hover:bg-orange-500/10 hover:text-orange-200"
+            >
+              + Add HubSpot Integration
+            </button>
+          )}
+        </div>
+
+        {activeTab === "overview" && (
+          <OverviewDashboard
+            gaSnapshot={snapshot}
+            hubspotSnapshot={hubspotSnapshot}
+            isHubSpotEnabled={hubspotConfig.enabled}
+            isLive={isLive}
+            onEnableHubSpot={handleQuickEnableHubSpot}
+            onSelectTab={setActiveTab}
+          />
+        )}
+
+        {activeTab === "hubspot" && hubspotConfig.enabled && (
+          <HubSpotDashboard data={hubspotSnapshot} />
+        )}
+
+        {activeTab === "ga" && (
+          <>
         {/* KPI Cards */}
         <section className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4">
@@ -358,6 +499,8 @@ export default function Home() {
             </div>
           </div>
         </section>
+          </>
+        )}
       </div>
       </div>
     </div>
